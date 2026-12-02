@@ -64,6 +64,16 @@ public final class ChatServer implements ChatService {
         });
     }
     @Override
+    public int disconnectAll(String name) {
+        validateName(name);
+        return execute(() -> {
+            UserState user = repository.findUser(name);
+            if (user == null || !user.online()) return 0;
+            repository.saveUser(new UserState(name, false, user.lastConnected(), user.notificationsEnabled()));
+            return 1;
+        });
+    }
+    @Override
     public void setNotificationsEnabled(String name, boolean enabled) {
         validateName(name);
         execute(() -> {

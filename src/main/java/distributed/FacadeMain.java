@@ -9,10 +9,14 @@ import java.util.concurrent.CountDownLatch;
 public final class FacadeMain {
     private FacadeMain() { }
     public static TcpChatServer start(String businessHost, int businessPort, String host, int port) throws IOException {
-        return new TcpChatServer(new ChatFacade(packet -> Wire.call(businessHost, businessPort, packet)), host, port);
+        return start(ShardRouter.fromConfiguration("Общий=" + businessHost + ":" + businessPort), host, port);
+    }
+    public static TcpChatServer start(ShardRouter router, String host, int port) throws IOException {
+        return new TcpChatServer(new ChatFacade(router), host, port);
     }
     public static void main(String[] args) throws Exception {
-        try (var server = start(Wire.env("BUSINESS_HOST", "business"), Integer.parseInt(Wire.env("BUSINESS_PORT", "6001")),
+        String fallback = "Общий=" + Wire.env("BUSINESS_HOST", "business") + ":" + Wire.env("BUSINESS_PORT", "6001");
+        try (var server = start(ShardRouter.fromConfiguration(Wire.env("CHAT_SHARDS", fallback)),
                 Wire.env("BIND_HOST", "0.0.0.0"), Integer.parseInt(Wire.env("FACADE_PORT", "5555")))) {
             Runtime.getRuntime().addShutdownHook(new Thread(server::close));
             new CountDownLatch(1).await();

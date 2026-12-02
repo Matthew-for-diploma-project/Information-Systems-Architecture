@@ -11,6 +11,9 @@ public interface ChatService extends AutoCloseable {
 
     void disconnect(String name);
 
+    // Возвращает число чатов, из которых пользователь вышел при этом вызове.
+    int disconnectAll(String name);
+
     void setNotificationsEnabled(String name, boolean enabled);
 
     Message sendMessage(String name, String text);

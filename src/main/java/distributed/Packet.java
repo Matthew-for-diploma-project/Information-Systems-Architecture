@@ -6,11 +6,15 @@ import java.io.*;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Реальный protobuf: поле 1 — операция, поле 2 — повторяющиеся строки. */
-public record Packet(String operation, List<String> values) {
+/** Protobuf: операция, аргументы и необязательное имя чата для маршрутизации. */
+public record Packet(String operation, List<String> values, String chat) {
     private static final int MAX_BYTES = 64 * 1024 * 1024;
+    public Packet(String operation, List<String> values) {
+        this(operation, values, "");
+    }
     public Packet {
         java.util.Objects.requireNonNull(operation);
+        java.util.Objects.requireNonNull(chat);
         values = List.copyOf(values);
     }
     public static Packet of(String operation, String... values) {
@@ -21,6 +25,7 @@ public record Packet(String operation, List<String> values) {
         CodedOutputStream output = CodedOutputStream.newInstance(buffer);
         output.writeString(1, operation);
         for (String value : values) output.writeString(2, value);
+        if (!chat.isEmpty()) output.writeString(3, chat);
         output.flush();
         byte[] bytes = buffer.toByteArray();
         if (bytes.length > MAX_BYTES) throw new IOException("Слишком большой protobuf-пакет");
@@ -38,17 +43,19 @@ public record Packet(String operation, List<String> values) {
         if (bytes.length != length) throw new EOFException("Оборван protobuf-пакет");
         CodedInputStream input = CodedInputStream.newInstance(bytes);
         String operation = "";
+        String chat = "";
         List<String> values = new ArrayList<>();
         int tag;
         while ((tag = input.readTag()) != 0) {
             switch (tag) {
                 case 10 -> operation = input.readStringRequireUtf8();
                 case 18 -> values.add(input.readStringRequireUtf8());
+                case 26 -> chat = input.readStringRequireUtf8();
                 default -> {
                     if (!input.skipField(tag)) throw new IOException("Неверное поле protobuf");
                 }
             }
         }
-        return new Packet(operation, values);
+        return new Packet(operation, values, chat);
     }
 }

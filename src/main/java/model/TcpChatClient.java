@@ -19,8 +19,15 @@ public final class TcpChatClient implements ChatService {
     private final Socket socket = new Socket();
     private final BufferedReader input;
     private final BufferedWriter output;
+    private final String chat;
 
     public TcpChatClient(String host, int port) throws IOException {
+        this(host, port, null);
+    }
+
+    public TcpChatClient(String host, int port, String chat) throws IOException {
+        if (chat != null) ChatServer.validateName(chat);
+        this.chat = chat;
         try {
             socket.connect(
                     new InetSocketAddress(host, port),
@@ -55,7 +62,12 @@ public final class TcpChatClient implements ChatService {
 
     private synchronized List<String> request(String... fields) {
         try {
-            ChatProtocol.write(output, Arrays.asList(fields));
+            List<String> command = Arrays.asList(fields);
+            if (chat != null && !fields[0].equals("METRICS") && !fields[0].equals("DISCONNECT_ALL")) {
+                command = new ArrayList<>(List.of("CHAT", chat));
+                command.addAll(Arrays.asList(fields));
+            }
+            ChatProtocol.write(output, command);
 
             List<String> response = ChatProtocol.read(input);
 
@@ -101,6 +113,11 @@ public final class TcpChatClient implements ChatService {
     @Override
     public void disconnect(String name) {
         request("DISCONNECT", name);
+    }
+
+    @Override
+    public int disconnectAll(String name) {
+        return Integer.parseInt(request("DISCONNECT_ALL", name).get(0));
     }
 
     @Override

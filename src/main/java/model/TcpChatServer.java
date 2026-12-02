@@ -3,6 +3,7 @@ package model;
 import api.Facade;
 import api.ChatService;
 import distributed.Wire;
+import distributed.ShardRouter;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -43,7 +44,8 @@ public final class TcpChatServer implements AutoCloseable {
         this(new ChatServer(database), host, port);
     }
     private TcpChatServer(ChatService chat, String host, int port) throws IOException {
-        this(new ChatFacade(packet -> Wire.dispatch(chat, packet)), chat, host, port);
+        this(new ChatFacade(new ShardRouter(java.util.Map.of(
+                ShardRouter.DEFAULT_CHAT, packet -> Wire.dispatch(chat, packet)))), chat, host, port);
     }
     public TcpChatServer(Facade facade, String host, int port) throws IOException {
         this(facade, null, host, port);

@@ -7,4 +7,6 @@ package chat;
 message Packet {
   string operation = 1;
   repeated string values = 2;
+  // Пустое значение означает прежний чат «Общий».
+  string chat = 3;
 }

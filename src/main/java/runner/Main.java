@@ -76,7 +76,7 @@ public final class Main {
                     ? Integer.parseInt(args[2])
                     : 5555;
 
-            runDemo(host, port);
+            runDemo(host, port, args.length > 3 ? args[3] : null);
             return;
         }
 
@@ -119,8 +119,12 @@ public final class Main {
             String host,
             int port
     ) throws Exception {
+        runDemo(host, port, null);
+    }
+
+    private static void runDemo(String host, int port, String chat) throws Exception {
         try (ChatService service =
-                     new TcpChatClient(host, port)) {
+                     new TcpChatClient(host, port, chat)) {
             Map<String, UserState> restored = new HashMap<>();
 
             for (UserState user : service.getUsers()) {
@@ -156,7 +160,7 @@ public final class Main {
 
                     tasks.add(pool.submit(() -> {
                         try (ChatService client =
-                                     new TcpChatClient(host, port)) {
+                                     new TcpChatClient(host, port, chat)) {
                             runClient(
                                     client,
                                     names[index],

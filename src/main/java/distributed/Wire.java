@@ -94,6 +94,7 @@ public final class Wire {
         switch (request.operation()) {
             case "CONNECT" -> chat.connect(a.get(0));
             case "DISCONNECT" -> chat.disconnect(a.get(0));
+            case "DISCONNECT_ALL" -> { return Packet.of("OK", "" + chat.disconnectAll(a.get(0))); }
             case "NOTIFICATIONS" -> chat.setNotificationsEnabled(a.get(0), ChatProtocol.booleanValue(a.get(1)));
             case "SEND" -> { return message(chat.sendMessage(a.get(0), a.get(1))); }
             case "READ" -> { return messages(chat.readNotifications(a.get(0))); }

@@ -15,6 +15,7 @@ import java.util.List;
 public final class H2ChatRepository implements ChatRepository {
     private final Connection connection;
     private boolean transaction;
+    private long epoch;
 
     public H2ChatRepository(Path database) {
         this(fileUrl(database));
@@ -44,15 +45,32 @@ public final class H2ChatRepository implements ChatRepository {
     @Override
     public void begin() {
         if (transaction) throw new IllegalStateException("Транзакция уже открыта");
-        sql(() -> {
+        try { sql(() -> {
             // Одна строка БД согласует операции ВСЕХ реплик storage/business.
             try (Statement statement = connection.createStatement();
-                 ResultSet result = statement.executeQuery("SELECT id FROM chat_stats WHERE id = 1 FOR UPDATE")) {
+                 ResultSet result = statement.executeQuery("SELECT owner_epoch FROM chat_stats WHERE id = 1 FOR UPDATE")) {
                 if (!result.next()) throw new SQLException("Не найдена строка счётчиков");
+                if (result.getLong(1) != epoch) throw new IllegalStateException("Полномочия обработчика устарели");
             }
             return null;
-        });
+        }); } catch (RuntimeException error) { rollback(); throw error; }
         transaction = true;
+    }
+    /** Токен проверяется внутри той же блокировки, что и изменения чата. */
+    public void useEpoch(long epoch) {
+        if (transaction || epoch <= 0) throw new IllegalArgumentException("Неверный токен обработчика");
+        this.epoch = epoch;
+    }
+    public void claimEpoch(long next) {
+        if (transaction || next <= 0) throw new IllegalArgumentException("Неверный токен обработчика");
+        try { sql(() -> {
+            try (Statement statement = connection.createStatement();
+                 ResultSet result = statement.executeQuery("SELECT owner_epoch FROM chat_stats WHERE id = 1 FOR UPDATE")) {
+                if (!result.next() || result.getLong(1) > next) throw new IllegalStateException("Устаревший победитель выборов");
+            }
+            update("UPDATE chat_stats SET owner_epoch = ? WHERE id = 1", next);
+            connection.commit(); return null;
+        }); } catch (RuntimeException error) { rollback(); throw error; }
     }
     @Override
     public UserState findUser(String name) { requireTransaction(); return sql(() -> readUserByName(name)); }
@@ -185,12 +203,13 @@ public final class H2ChatRepository implements ChatRepository {
 
             statement.executeUpdate(
                     """
-                    INSERT INTO chat_stats SELECT 1, 0, 0
+                    INSERT INTO chat_stats(id, requests, notifications) SELECT 1, 0, 0
                     WHERE NOT EXISTS (
                         SELECT 1 FROM chat_stats WHERE id = 1
                     )
                     """
             );
+            statement.executeUpdate("ALTER TABLE chat_stats ADD COLUMN IF NOT EXISTS owner_epoch BIGINT DEFAULT 0 NOT NULL");
         }
     }
 

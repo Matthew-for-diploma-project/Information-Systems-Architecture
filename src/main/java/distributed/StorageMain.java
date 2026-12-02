@@ -37,7 +37,17 @@ public final class StorageMain {
         try (var repository = new H2ChatRepository(url)) { repository.getMetrics(); }
         return new Wire.Server(host, port, socket -> {
             try (var repository = new H2ChatRepository(url)) {
-                Wire.serve(socket, packet -> process(repository, packet));
+                Wire.serve(socket, packet -> {
+                    if (packet.operation().equals("CLAIM")) {
+                        repository.claimEpoch(Long.parseLong(packet.values().get(0)));
+                        return Packet.of("OK");
+                    }
+                    if (packet.operation().equals("FENCE")) {
+                        repository.useEpoch(Long.parseLong(packet.values().get(0)));
+                        return Packet.of("OK");
+                    }
+                    return process(repository, packet);
+                });
             }
         });
     }

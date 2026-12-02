@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit;
 
 public final class TcpChatServer implements AutoCloseable {
     private final ServerSocket listener;
-    private final ChatService owner;
+    private final Runnable owner;
     private final Facade facade;
 
     private final ExecutorService workers =
@@ -45,12 +45,12 @@ public final class TcpChatServer implements AutoCloseable {
     }
     private TcpChatServer(ChatService chat, String host, int port) throws IOException {
         this(new ChatFacade(new ShardRouter(java.util.Map.of(
-                ShardRouter.DEFAULT_CHAT, packet -> Wire.dispatch(chat, packet)))), chat, host, port);
+                ShardRouter.DEFAULT_CHAT, packet -> Wire.dispatch(chat, packet)))), chat::close, host, port);
     }
     public TcpChatServer(Facade facade, String host, int port) throws IOException {
         this(facade, null, host, port);
     }
-    private TcpChatServer(Facade facade, ChatService owner, String host, int port) throws IOException {
+    public TcpChatServer(Facade facade, Runnable owner, String host, int port) throws IOException {
         this.facade = facade;
         this.owner = owner;
         listener = new ServerSocket();
@@ -59,7 +59,7 @@ public final class TcpChatServer implements AutoCloseable {
             listener.bind(new InetSocketAddress(host, port));
         } catch (IOException | RuntimeException error) {
             closeSocket(listener); workers.shutdown();
-            if (owner != null) owner.close();
+            if (owner != null) owner.run();
             throw error;
         }
         workers.execute(this::acceptClients);
@@ -195,7 +195,7 @@ public final class TcpChatServer implements AutoCloseable {
                     exception
             );
         } finally {
-            if (owner != null) owner.close();
+            if (owner != null) owner.run();
         }
     }
 }

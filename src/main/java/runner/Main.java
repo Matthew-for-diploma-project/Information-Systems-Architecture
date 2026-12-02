@@ -32,11 +32,12 @@ public final class Main {
         switch (mode) {
             case "facade" -> { distributed.FacadeMain.main(args); return; }
             case "business" -> { distributed.BusinessMain.main(args); return; }
+            case "worker" -> { distributed.ZkWorker.main(args); return; }
             case "storage" -> { distributed.StorageMain.main(args); return; }
             case "database" -> { distributed.DatabaseMain.main(args); return; }
             case "benchmark" -> { distributed.BenchmarkMain.main(args); return; }
             case "proto-health" -> {
-                try { distributed.Wire.call(args[1], Integer.parseInt(args[2]), distributed.Packet.of("METRICS")); }
+                try { distributed.Wire.call(args[1], Integer.parseInt(args[2]), distributed.Packet.of(args.length > 3 ? args[3] : "METRICS")); }
                 catch (RuntimeException error) { System.exit(1); }
                 return;
             }

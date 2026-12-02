@@ -33,6 +33,11 @@ public final class BusinessMain {
             try { socket = Wire.connect(host, port); }
             catch (IOException error) { throw new IllegalStateException("Нет связи с хранилищем", error); }
         }
+        public RemoteRepository(String host, int port, long epoch) {
+            this(host, port);
+            try { call("FENCE", "" + epoch); }
+            catch (RuntimeException error) { close(); throw error; }
+        }
         private Packet call(String operation, String... values) { return Wire.exchange(socket, Packet.of(operation, values)); }
         @Override public void begin() { call("BEGIN"); }
         @Override public void commit() { call("COMMIT"); }

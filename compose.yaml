@@ -2,7 +2,7 @@
 name: group-chat-lab4
 
 x-app: &app
-  image: group-chat-lab5-app:local
+  image: group-chat-lab6-app:local
   build:
     context: .
     target: runtime
@@ -54,14 +54,61 @@ services:
       timeout: 5s
       retries: 10
 
+  database-study:
+    <<: *app
+    command: [database]
+    environment:
+      DB_FILE: /data/chat
+      DB_PORT: "9092"
+    volumes: [chat-study-data:/data]
+    networks: [database-study]
+    healthcheck:
+      test: [CMD, java, -jar, /app/chat.jar, db-health, "jdbc:h2:tcp://127.0.0.1:9092/chat"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  storage-study:
+    <<: *app
+    command: [storage]
+    environment:
+      H2_URL: "jdbc:h2:tcp://database-study:9092/chat;WRITE_DELAY=0;LOCK_TIMEOUT=30000"
+    networks: [database-study, storage-study]
+    depends_on:
+      database-study:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, java, -jar, /app/chat.jar, proto-health, 127.0.0.1, "6002"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  business-study:
+    <<: *app
+    command: [business]
+    environment:
+      STORAGE_HOST: storage-study
+    networks: [storage-study, business]
+    depends_on:
+      storage-study:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, java, -jar, /app/chat.jar, proto-health, 127.0.0.1, "6001"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   facade:
     <<: *app
     command: [facade]
     environment:
-      BUSINESS_HOST: business
+      CHAT_SHARDS: "Общий=business:6001,Учёба=business-study:6001"
     networks: [business, frontend]
     depends_on:
       business:
+        condition: service_healthy
+      business-study:
         condition: service_healthy
     # Свободный порт хоста для КАЖДОЙ реплики; внутри всегда facade:5555.
     ports:
@@ -84,7 +131,7 @@ services:
     profiles: [tools]
 
   tests:
-    image: group-chat-lab5-tests:local
+    image: group-chat-lab6-tests:local
     build:
       context: .
       target: tests
@@ -115,8 +162,11 @@ networks:
   business: {internal: true}
   storage: {internal: true}
   database: {internal: true}
+  storage-study: {internal: true}
+  database-study: {internal: true}
   downloads: {}
 
 volumes:
   chat-data:
+  chat-study-data:
   maven-cache:

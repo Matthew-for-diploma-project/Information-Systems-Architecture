@@ -18,16 +18,21 @@ Invoke-Compose -Arguments @('build', 'facade')
 try {
     foreach ($layer in @('facade', 'business', 'storage')) {
         foreach ($replicas in @(1, 2, 3)) {
-            $scales = @{facade = 1; business = 1; storage = 1}
+            $scales = @{facade = 1; business = 1; storage = 1; 'business-study' = 1; 'storage-study' = 1}
             $scales[$layer] = $replicas
-            Invoke-Compose -Arguments @('up', '-d', '--wait', '--scale', "facade=$($scales.facade)",
-                '--scale', "business=$($scales.business)", '--scale', "storage=$($scales.storage)", 'facade')
-            foreach ($name in @('facade', 'business', 'storage')) { Assert-Replicas $name ([int]$scales[$name]) }
+            if ($layer -ne 'facade') { $scales["$layer-study"] = $replicas }
+            $composeArguments = @('up', '-d', '--wait')
+            foreach ($name in @('facade', 'business', 'storage', 'business-study', 'storage-study')) {
+                $composeArguments += @('--scale', "$name=$($scales[$name])")
+            }
+            $composeArguments += 'facade'
+            Invoke-Compose -Arguments $composeArguments
+            foreach ($name in $scales.Keys) { Assert-Replicas $name ([int]$scales[$name]) }
             Remove-Item $last -Force -ErrorAction SilentlyContinue
             # --no-deps сохраняет явно выставленное количество реплик.
             Invoke-Compose -Arguments @('run', '--no-deps', '--rm', '-T', '-e', "BENCH_LAYER=$layer",
                 '-e', "BENCH_REPLICAS=$replicas", 'benchmark')
-            foreach ($name in @('facade', 'business', 'storage')) { Assert-Replicas $name ([int]$scales[$name]) }
+            foreach ($name in $scales.Keys) { Assert-Replicas $name ([int]$scales[$name]) }
             if (-not (Test-Path $last)) { throw 'Benchmark did not create its result file' }
             $row = (Get-Content $last -Raw).Trim()
             if (-not $row.StartsWith("$layer,$replicas,")) { throw 'Unexpected benchmark result' }
@@ -35,7 +40,8 @@ try {
         }
     }
 } finally {
-    Invoke-Compose -Arguments @('up', '-d', '--wait', '--scale', 'facade=1', '--scale', 'business=1', '--scale', 'storage=1', 'facade')
+    Invoke-Compose -Arguments @('up', '-d', '--wait', '--scale', 'facade=1', '--scale', 'business=1',
+        '--scale', 'storage=1', '--scale', 'business-study=1', '--scale', 'storage-study=1', 'facade')
     Remove-Item $last -Force -ErrorAction SilentlyContinue
 }
 $rows = Import-Csv $output
@@ -48,4 +54,5 @@ foreach ($layer in @('facade', 'business', 'storage')) {
     $report += "| $layer | $one | $two | $three |"
 }
 $report += ''; $report += 'Нагрузка: чтение METRICS. Ошибка прерывает замер. Рабочая БД и уведомления не изменяются.'
+$report += 'Реплики business/storage изменяются в каждом из двух шардов одновременно. Это репликация внутри шардов.'
 $report | Set-Content (Join-Path $PSScriptRoot 'benchmarks/benchmark-comparison.md') -Encoding utf8

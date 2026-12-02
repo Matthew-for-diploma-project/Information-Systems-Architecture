@@ -7,12 +7,12 @@ function Invoke-Compose([string[]] $Arguments) {
 }
 $marker = [guid]::NewGuid().ToString('N')
 Invoke-Compose -Arguments @('up', '-d', '--wait', 'facade')
-Invoke-Compose -Arguments @('run', '--rm', 'tests', '-Dtest=ContainerTest', '-Dchat.phase=prepare', "-Dchat.marker=$marker")
+Invoke-Compose -Arguments @('run', '--no-deps', '--rm', 'tests', '-Dtest=ShardedContainerTest', '-Dchat.phase=prepare', "-Dchat.marker=$marker")
 if ($Crash) {
-    Invoke-Compose -Arguments @('kill', '-s', 'SIGKILL', 'database')
+    Invoke-Compose -Arguments @('kill', '-s', 'SIGKILL', 'database', 'database-study')
 } else {
-    Invoke-Compose -Arguments @('stop', 'database')
+    Invoke-Compose -Arguments @('stop', 'database', 'database-study')
 }
 Invoke-Compose -Arguments @('up', '-d', '--wait', 'facade')
-Invoke-Compose -Arguments @('run', '--rm', 'tests', '-Dtest=ContainerTest', '-Dchat.phase=verify', "-Dchat.marker=$marker")
+Invoke-Compose -Arguments @('run', '--no-deps', '--rm', 'tests', '-Dtest=ShardedContainerTest', '-Dchat.phase=verify', "-Dchat.marker=$marker")
 # Том и существующие данные не удаляются. Пользователей теста отличает уникальный marker.

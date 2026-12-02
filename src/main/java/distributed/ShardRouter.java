@@ -24,6 +24,7 @@ public final class ShardRouter implements Function<Packet, Packet> {
     /** Формат: Общий=business:6001,Учёба=business-study:6001. Порядок стабилен. */
     public static ShardRouter fromConfiguration(String configuration) {
         Map<String, Function<Packet, Packet>> shards = new LinkedHashMap<>();
+        java.util.Set<String> addresses = new java.util.HashSet<>();
         for (String item : configuration.split(",", -1)) {
             String[] entry = item.split("=", -1);
             if (entry.length != 2) throw new IllegalArgumentException("Неверная запись шарда: " + item);
@@ -34,6 +35,7 @@ public final class ShardRouter implements Function<Packet, Packet> {
             String host = address.substring(0, colon);
             int port = Integer.parseInt(address.substring(colon + 1));
             if (port < 1 || port > 65535) throw new IllegalArgumentException("Неверный порт шарда");
+            if (!addresses.add(host + ":" + port)) throw new IllegalArgumentException("Чаты должны иметь разные шарды");
             if (shards.putIfAbsent(chat, packet -> Wire.call(host, port, packet)) != null) {
                 throw new IllegalArgumentException("Повторное имя чата: " + chat);
             }

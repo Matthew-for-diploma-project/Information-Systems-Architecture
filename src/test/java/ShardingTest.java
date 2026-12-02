@@ -91,7 +91,8 @@ class ShardingTest {
     @Test
     void configurationRejectsAmbiguousOrInvalidAssignments() {
         for (String value : List.of("", "Учёба=study:6001", "Общий=host:6001,Общий=other:6001",
-                "Общий=host", "Общий=host:0", "Общий=host:65536", "Общий=host:6001,")) {
+                "Общий=host", "Общий=host:0", "Общий=host:65536", "Общий=host:6001,",
+                "Общий=host:6001,Учёба=host:6001")) {
             assertThrows(IllegalArgumentException.class, () -> ShardRouter.fromConfiguration(value));
         }
         assertDoesNotThrow(() -> ShardRouter.fromConfiguration("Общий=business:6001,Учёба=business-study:6001"));

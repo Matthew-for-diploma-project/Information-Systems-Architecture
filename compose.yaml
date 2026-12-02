@@ -2,13 +2,31 @@
 name: group-chat-lab4
 
 x-app: &app
-  image: group-chat-lab6-app:local
+  image: group-chat-lab8-app:local
   build:
     context: .
     target: runtime
   stop_grace_period: 30s
 
 services:
+  zookeeper:
+    image: zookeeper:3.9.4-jre-17
+    # Официальный entrypoint создаёт конфигурацию; вывод сервиса также отключён.
+    entrypoint: [sh, -c, "exec /docker-entrypoint.sh zkServer.sh start-foreground >/dev/null 2>&1"]
+    environment:
+      ZOO_4LW_COMMANDS_WHITELIST: "srvr,ruok"
+      ZOO_CFG_EXTRA: "admin.enableServer=false"
+      JVMFLAGS: "-Xms32m -Xmx128m"
+    volumes: [zookeeper-data:/data, zookeeper-log:/datalog]
+    networks: [business]
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD-SHELL, "zkServer.sh status >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
   database:
     <<: *app
     command: [database]
@@ -41,15 +59,24 @@ services:
 
   business:
     <<: *app
-    command: [business]
+    command: [worker]
     environment:
-      STORAGE_HOST: storage
-    networks: [storage, business]
+      ZOOKEEPER_CONNECT: zookeeper:2181
+      ASSIGNMENT_MODE: "${ASSIGNMENT_MODE:-election}"
+      MAX_CHATS: "${MAX_CHATS:-1}"
+      CHAT_STORES: "Общий=storage:6002,Учёба=storage-study:6002"
+    deploy:
+      replicas: 3
+    networks: [storage, storage-study, business]
     depends_on:
       storage:
         condition: service_healthy
+      storage-study:
+        condition: service_healthy
+      zookeeper:
+        condition: service_healthy
     healthcheck:
-      test: [CMD, java, -jar, /app/chat.jar, proto-health, 127.0.0.1, "6001"]
+      test: [CMD, java, -jar, /app/chat.jar, proto-health, 127.0.0.1, "6001", WORKER_HEALTH]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -84,31 +111,16 @@ services:
       timeout: 5s
       retries: 10
 
-  business-study:
-    <<: *app
-    command: [business]
-    environment:
-      STORAGE_HOST: storage-study
-    networks: [storage-study, business]
-    depends_on:
-      storage-study:
-        condition: service_healthy
-    healthcheck:
-      test: [CMD, java, -jar, /app/chat.jar, proto-health, 127.0.0.1, "6001"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
   facade:
     <<: *app
     command: [facade]
     environment:
-      CHAT_SHARDS: "Общий=business:6001,Учёба=business-study:6001"
+      ZOOKEEPER_CONNECT: zookeeper:2181
+      ASSIGNMENT_MODE: "${ASSIGNMENT_MODE:-election}"
+      CHAT_NAMES: "Общий,Учёба"
     networks: [business, frontend]
     depends_on:
       business:
-        condition: service_healthy
-      business-study:
         condition: service_healthy
     # Свободный порт хоста для КАЖДОЙ реплики; внутри всегда facade:5555.
     ports:
@@ -131,14 +143,16 @@ services:
     profiles: [tools]
 
   tests:
-    image: group-chat-lab6-tests:local
+    image: group-chat-lab8-tests:local
     build:
       context: .
       target: tests
     environment:
       CHAT_HOST: facade
       CHAT_PORT: "5555"
-    networks: [frontend, downloads]
+      ZOOKEEPER_CONNECT: zookeeper:2181
+      ASSIGNMENT_MODE: "${ASSIGNMENT_MODE:-election}"
+    networks: [frontend, business, downloads]
     volumes: [maven-cache:/root/.m2]
     depends_on:
       facade:
@@ -169,4 +183,6 @@ networks:
 volumes:
   chat-data:
   chat-study-data:
+  zookeeper-data:
+  zookeeper-log:
   maven-cache:

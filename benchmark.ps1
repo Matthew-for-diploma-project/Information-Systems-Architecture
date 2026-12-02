@@ -15,14 +15,17 @@ function Assert-Replicas([string] $Layer, [int] $Expected) {
     if ($actual -ne $Expected) { throw "Expected $Expected $Layer containers, found $actual" }
 }
 Invoke-Compose -Arguments @('build', 'facade')
+$previousCapacity = $env:MAX_CHATS
+# Даже одна реплика должна иметь два слота для двух ключей общей METRICS.
+$env:MAX_CHATS = '2'
 try {
     foreach ($layer in @('facade', 'business', 'storage')) {
         foreach ($replicas in @(1, 2, 3)) {
-            $scales = @{facade = 1; business = 1; storage = 1; 'business-study' = 1; 'storage-study' = 1}
+            $scales = @{facade = 1; business = 3; storage = 1; 'storage-study' = 1}
             $scales[$layer] = $replicas
-            if ($layer -ne 'facade') { $scales["$layer-study"] = $replicas }
+            if ($layer -eq 'storage') { $scales['storage-study'] = $replicas }
             $composeArguments = @('up', '-d', '--wait')
-            foreach ($name in @('facade', 'business', 'storage', 'business-study', 'storage-study')) {
+            foreach ($name in @('facade', 'business', 'storage', 'storage-study')) {
                 $composeArguments += @('--scale', "$name=$($scales[$name])")
             }
             $composeArguments += 'facade'
@@ -40,8 +43,9 @@ try {
         }
     }
 } finally {
-    Invoke-Compose -Arguments @('up', '-d', '--wait', '--scale', 'facade=1', '--scale', 'business=1',
-        '--scale', 'storage=1', '--scale', 'business-study=1', '--scale', 'storage-study=1', 'facade')
+    $env:MAX_CHATS = $previousCapacity
+    Invoke-Compose -Arguments @('up', '-d', '--wait', '--scale', 'facade=1', '--scale', 'business=3',
+        '--scale', 'storage=1', '--scale', 'storage-study=1', 'facade')
     Remove-Item $last -Force -ErrorAction SilentlyContinue
 }
 $rows = Import-Csv $output
@@ -54,5 +58,5 @@ foreach ($layer in @('facade', 'business', 'storage')) {
     $report += "| $layer | $one | $two | $three |"
 }
 $report += ''; $report += 'Нагрузка: чтение METRICS. Ошибка прерывает замер. Рабочая БД и уведомления не изменяются.'
-$report += 'Реплики business/storage изменяются в каждом из двух шардов одновременно. Это репликация внутри шардов.'
+$report += 'Business — общий пул обработчиков. Storage масштабируется в обоих шардах. Выбор обработчика остаётся в ZooKeeper.'
 $report | Set-Content (Join-Path $PSScriptRoot 'benchmarks/benchmark-comparison.md') -Encoding utf8

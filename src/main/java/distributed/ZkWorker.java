@@ -85,6 +85,9 @@ public final class ZkWorker implements AutoCloseable {
                     try { vote.start(); } catch (Exception error) { votes.remove(chat); vote.close(); throw error; }
                 }
                 LeaderLatch vote = votes.get(chat);
+                // create мог выполниться, даже если его ответ потерялся при обрыве связи.
+                if (owner != null && owner.id().equals(id) && vote != null && vote.hasLeadership()
+                        && owner.candidate().equals(vote.getOurPath())) active.put(chat, owner);
                 if (owner == null && vote != null && vote.hasLeadership()) activate(chat, vote);
             }
             registry.register(new ZkRegistry.Worker(id, address, capacity, votes.size()));

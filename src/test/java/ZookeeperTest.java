@@ -56,7 +56,7 @@ class ZookeeperTest {
 
     @Test
     void twoFacadesManuallyAssignLeastLoadedProcessorsWithoutOverbooking() throws Exception {
-        try (TestingServer zk = new TestingServer(); Cluster cluster = new Cluster(zk.getConnectString(), "manual", directory, 1, 1, 0);
+        try (TestingServer zk = new TestingServer(); Cluster cluster = new Cluster(zk.getConnectString(), "manual", directory, 2, 2, 0);
              ZkRouter other = new ZkRouter(zk.getConnectString(), "manual", List.of("Общий", "Учёба"))) {
             ExecutorService pool = Executors.newFixedThreadPool(2);
             CountDownLatch ready = new CountDownLatch(2), start = new CountDownLatch(1);
@@ -84,6 +84,40 @@ class ZookeeperTest {
             }
             String unavailable = cluster.workers.get(2).id();
             assertNotEquals(unavailable, first.id()); assertNotEquals(unavailable, second.id());
+        }
+    }
+
+    @Test
+    void concurrentMessagesThroughElectedOwnerSurviveItsReplacement() throws Exception {
+        try (TestingServer zk = new TestingServer(); Cluster cluster = new Cluster(zk.getConnectString(), "election", directory, 1, 1, 1)) {
+            ExecutorService pool = Executors.newFixedThreadPool(3);
+            CountDownLatch ready = new CountDownLatch(3), start = new CountDownLatch(1);
+            List<String> names = List.of("Анна", "Вера", "Борис");
+            try {
+                List<Future<?>> tasks = new ArrayList<>();
+                for (String name : names) tasks.add(pool.submit(() -> {
+                    try (ChatService chat = cluster.client("Общий")) {
+                        chat.connect(name); ready.countDown();
+                        if (!start.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Нет старта");
+                        for (int i = 0; i < 10; i++) chat.sendMessage(name, name + "-" + i);
+                    }
+                    return null;
+                }));
+                assertTrue(ready.await(10, TimeUnit.SECONDS)); start.countDown();
+                for (Future<?> task : tasks) task.get(20, TimeUnit.SECONDS);
+            } finally { start.countDown(); pool.shutdownNow(); assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS)); }
+            try (ChatService chat = cluster.client("Общий")) {
+                assertEquals(33, chat.getMetrics().getRequestsCount());
+                assertEquals(90, chat.getMetrics().getNotificationsCount());
+                List<Message> history = chat.getHistory("Анна"); assertEquals(30, history.size());
+                Set<String> expected = new HashSet<>();
+                for (String name : names) for (int i = 0; i < 10; i++) expected.add(name + "-" + i);
+                assertEquals(expected, new HashSet<>(history.stream().map(Message::text).toList()));
+                for (int i = 0; i < history.size(); i++) assertEquals(i + 1L, history.get(i).id());
+                var previous = cluster.router.registry().resolve("Общий"); cluster.worker(previous.id()).close();
+                for (String name : names) assertEquals(history, chat.readNotifications(name));
+                assertEquals(history, chat.getHistory("Анна"));
+            }
         }
     }
 
